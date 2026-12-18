@@ -8,12 +8,13 @@ import { getLenis } from '../hooks/useSmoothScroll';
 export interface TourState {
   running: boolean;
   paused: boolean;
+  looping: boolean;
   progress: number;
   label: string;
 }
 
 type Listener = (s: TourState) => void;
-let state: TourState = { running: false, paused: false, progress: 0, label: '' };
+let state: TourState = { running: false, paused: false, looping: false, progress: 0, label: '' };
 const listeners = new Set<Listener>();
 
 export function subscribeTour(l: Listener) {
@@ -52,29 +53,35 @@ function labelFor(el: HTMLElement) {
 function setY(v: number) {
   const lenis = getLenis();
   if (lenis) lenis.scrollTo(v, { immediate: true, force: true });
-  else window.scrollTo(0, v);
+  else window.scrollTo({ top: v, behavior: 'instant' });
 }
 
 function attachInputs() {
   const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest('[data-tour-control]');
   const userScroll = (e: Event) => {
-    if (!isControl(e.target) && state.running && !state.paused) pauseTour();
+    if (e.type === 'wheel' || !isControl(e.target)) pauseTour();
   };
   const onKey = (e: KeyboardEvent) => {
     if (!state.running) return;
     if (e.key === 'Escape') return stopTour();
-    if ((e.key === ' ' || e.key === 'p' || e.key === 'P') && !isControl(e.target)) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest('input, select, textarea, [contenteditable]')) return;
+    // P works even immediately after clicking Loop. Space belongs to a focused button.
+    if (e.key === 'p' || e.key === 'P' || (e.key === ' ' && !target?.closest('button, a, [role="button"]'))) {
       e.preventDefault();
-      return state.paused ? resumeTour() : pauseTour();
+      if (!e.repeat) return state.paused ? resumeTour() : pauseTour();
     }
     if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key) && !state.paused) pauseTour();
   };
   window.addEventListener('wheel', userScroll, { passive: true });
-  window.addEventListener('touchstart', userScroll, { passive: true });
+  window.addEventListener('pointerdown', userScroll, { passive: true });
+  window.addEventListener('focusin', userScroll);
   window.addEventListener('keydown', onKey);
   return () => {
     window.removeEventListener('wheel', userScroll);
-    window.removeEventListener('touchstart', userScroll);
+    window.removeEventListener('pointerdown', userScroll);
+    window.removeEventListener('focusin', userScroll);
     window.removeEventListener('keydown', onKey);
   };
 }
@@ -86,23 +93,33 @@ function syncFromScroll() {
   emit({ label: labelFor(sections[Math.max(0, next - 1)]), progress: y / (maxScroll() || 1) });
 }
 
+function finishPass() {
+  if (!state.running || state.paused) return;
+  if (!state.looping || !maxScroll()) return stopTour();
+  // Keep the same input handlers for the whole session, including the end hold.
+  setY(0);
+  syncFromScroll();
+  run();
+}
+
 function run() {
   cancelAnimationFrame(raf);
   clearTimeout(timer);
+  const introHold = state.looping && y < 1 ? 5000 : 0;
   if (reduced()) {
     // no continuous motion: hop section to section
     const hop = () => {
-      if (next >= sections.length) return stopTour();
+      if (next >= sections.length) return finishPass();
       const el = sections[next++];
-      window.scrollTo(0, Math.min(maxScroll(), topOf(el)));
+      setY(Math.min(maxScroll(), topOf(el)));
       emit({ label: labelFor(el), progress: window.scrollY / (maxScroll() || 1) });
       timer = window.setTimeout(hop, 5000);
     };
-    timer = window.setTimeout(hop, 1200);
+    timer = window.setTimeout(hop, introHold || 1200);
     return;
   }
   let last = performance.now();
-  let pauseUntil = last + 700;
+  let pauseUntil = last + (introHold || 700);
   const step = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -125,8 +142,10 @@ function run() {
       if (Math.abs(y / (m || 1) - state.progress) > 0.002) emit({ progress: y / (m || 1) });
     }
     if (y >= m - 1) {
-      emit({ progress: 1 });
-      timer = window.setTimeout(stopTour, 1200);
+      // The footer can be shorter than the viewport, so its top may never reach y.
+      setY(m);
+      emit({ progress: 1, label: labelFor(sections[sections.length - 1]) });
+      timer = window.setTimeout(finishPass, state.looping ? 4000 : 1200);
       return;
     }
     raf = requestAnimationFrame(step);
@@ -134,17 +153,24 @@ function run() {
   raf = requestAnimationFrame(step);
 }
 
-export function startTour() {
-  if (state.running) return state.paused ? resumeTour() : undefined;
+function beginTour(looping: boolean) {
   sections = [...document.querySelectorAll<HTMLElement>('main > section, footer')];
   if (!sections.length) return;
-  if (window.scrollY >= maxScroll() - 8) setY(0);
-  emit({ running: true, paused: false });
+  if (looping || window.scrollY >= maxScroll() - 8) setY(0);
+  emit({ running: true, paused: false, looping });
   syncFromScroll();
-  window.setTimeout(() => {
-    if (state.running && !detach) detach = attachInputs();
-  }, 0);
+  if (!detach) detach = attachInputs();
   run();
+}
+
+export function startTour() {
+  if (state.running) return state.paused ? resumeTour() : undefined;
+  beginTour(false);
+}
+
+export function toggleLoop() {
+  if (state.looping) stopTour();
+  else beginTour(true);
 }
 
 export function pauseTour() {
@@ -166,7 +192,7 @@ export function stopTour() {
   clearTimeout(timer);
   detach?.();
   detach = null;
-  if (state.running) emit({ running: false, paused: false });
+  if (state.running) emit({ running: false, paused: false, looping: false });
 }
 
 export function toggleTour() {
