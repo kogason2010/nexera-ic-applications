@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { scrollToY } from '../hooks/useSmoothScroll';
-import { stopTour, subscribeTour, toggleTour, type TourState } from '../utils/tour';
+import { stopTour, subscribeTour, toggleLoop, toggleTour, type TourState } from '../utils/tour';
 
 const C = 2 * Math.PI * 17;
 
@@ -9,7 +9,7 @@ const C = 2 * Math.PI * 17;
  * Sits in the right-hand gutter so it never covers captions, module selectors or hardware.
  */
 export function ScrollControls() {
-  const [tour, setTour] = useState<TourState>({ running: false, paused: false, progress: 0, label: '' });
+  const [tour, setTour] = useState<TourState>({ running: false, paused: false, looping: false, progress: 0, label: '' });
   const [edge, setEdge] = useState<'top' | 'bottom' | null>('top');
 
   useEffect(() => subscribeTour(setTour), []);
@@ -36,7 +36,7 @@ export function ScrollControls() {
       {tour.running && (
         <p className="scroll-ctl__now mono" aria-live="polite">
           <span className={`scroll-ctl__dot ${tour.paused ? 'is-paused' : ''}`} aria-hidden="true" />
-          {tour.paused ? 'Paused · ' : 'Tour · '}
+          {tour.paused ? 'Paused · ' : tour.looping ? 'Loop · ' : 'Tour · '}
           {tour.label}
         </p>
       )}
@@ -59,6 +59,22 @@ export function ScrollControls() {
             </svg>
           </span>
           <span className="scroll-ctl__txt">{!tour.running ? 'Tour' : tour.paused ? 'Resume' : 'Pause'}</span>
+        </button>
+        <button
+          type="button"
+          className="scroll-ctl__btn scroll-ctl__loop"
+          onClick={toggleLoop}
+          aria-label="Loop this tour"
+          aria-pressed={tour.looping}
+          title={tour.looping ? 'Stop looping (Esc)' : 'Repeat this tour from the beginning'}
+        >
+          <span className="scroll-ctl__icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" className="glyph">
+              <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+                d="M2 8V6a2 2 0 0 1 2-2h9m-2.5-2.5L13 4l-2.5 2.5M14 8v2a2 2 0 0 1-2 2H3m2.5-2.5L3 12l2.5 2.5" />
+            </svg>
+          </span>
+          <span className="scroll-ctl__txt">Loop</span>
         </button>
         {tour.running && (
           <button type="button" className="scroll-ctl__btn" onClick={stopTour} aria-label="Stop guided tour" title="Stop guided tour (Esc)">
