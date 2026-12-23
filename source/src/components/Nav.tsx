@@ -65,8 +65,15 @@ export function Nav() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  const playFromMenu = () => {
+    setOpen(false);
+    burger.current?.focus({ preventScroll: true });
+    startTour();
+  };
+
   const go = (href: string) => (e: MouseEvent) => {
     e.preventDefault();
+    stopTour();
     setOpen(false);
     // allow the menu to start closing before scrolling
     window.setTimeout(() => scrollToTarget(href), open ? 120 : 0);
@@ -92,7 +99,11 @@ export function Nav() {
             </ul>
           </nav>
           <div className="nav__actions">
-          <button type="button" className="nav__demo" data-tour-control onClick={() => (touring ? stopTour() : startTour())} aria-pressed={touring} aria-label={touring ? 'Stop guided tour' : 'Start guided tour (auto-scrolls this page)'}>
+          <button type="button" className="nav__demo" data-tour-control onClick={() => {
+            setOpen(false);
+            if (touring) stopTour();
+            else startTour();
+          }} aria-pressed={touring} aria-label={touring ? 'Stop guided tour' : 'Start guided tour (auto-scrolls this page)'}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               {touring ? <rect x="3" y="3" width="10" height="10" rx="2" /> : <path d="M4 2.5v11l9.5-5.5Z" />}
             </svg>
@@ -134,8 +145,7 @@ export function Nav() {
                 data-tour-control
                 onClick={(e) => {
                   e.preventDefault();
-                  setOpen(false);
-                  window.setTimeout(startTour, 450);
+                  playFromMenu();
                 }}
               >
                 <span>▶ Guided tour</span>
